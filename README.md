@@ -7,7 +7,7 @@ quick access menu, on the Skinner tab.
 ## Install
 
 1. Switch the Deck to Desktop Mode.
-2. Download [Install Skinner.desktop](https://github.com/protocolXlll/skinner/releases/latest/download/Install%20Skinner.desktop).
+2. Download [Install-Skinner.desktop](https://github.com/protocolXlll/skinner/releases/latest/download/Install-Skinner.desktop).
 3. Double-click it. A terminal opens; wait for "Skinner is installed".
 4. Go back to Game Mode. The skin appears in a few seconds.
 
