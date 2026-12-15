@@ -1,25 +1,31 @@
 # Skinner
 
-Скины для интерфейса Steam Deck. Skinner работает в фоне, сам ставит темы
-и сам обновляется. Включать и выключать темы можно в меню быстрого доступа,
-на вкладке Skinner.
+Skins for the Steam Deck interface. Skinner runs in the background, installs
+skins and keeps itself and the skins up to date. Turn skins on and off in the
+quick access menu, on the Skinner tab.
 
-## Установка
+## Install
 
-1. Переключи Деку в режим рабочего стола.
-2. Скачай [Install Skinner.desktop](https://github.com/protocolXlll/skinner/releases/latest/download/Install%20Skinner.desktop).
-3. Запусти его двойным кликом. Откроется окно терминала, дождись надписи
-   «Skinner is installed».
-4. Вернись в игровой режим. Тема появится через несколько секунд.
+1. Switch the Deck to Desktop Mode.
+2. Download [Install Skinner.desktop](https://github.com/protocolXlll/skinner/releases/latest/download/Install%20Skinner.desktop).
+3. Double-click it. A terminal opens; wait for "Skinner is installed".
+4. Go back to Game Mode. The skin appears in a few seconds.
 
-## Обновления
+## Updates
 
-Раз в час Skinner проверяет новые версии себя и тем и ставит их сам.
+Once an hour Skinner checks for new versions of itself and of the skins and
+installs them.
 
-## Удаление
+## Uninstall
 
-В режиме рабочего стола открой Konsole и выполни:
+In Desktop Mode, open Konsole and run:
 
 ```sh
 curl -fsSL https://github.com/protocolXlll/skinner/releases/latest/download/uninstall.sh | bash
 ```
+
+## License
+
+[MIT](LICENSE).
+
+Not affiliated with Valve. Steam and Steam Deck are trademarks of Valve Corporation.
