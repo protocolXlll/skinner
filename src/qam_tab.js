@@ -35,13 +35,13 @@ if (window.skinnerUi?.version !== window.skinnerTabVersion) window.skinnerUi = (
     const rows = list.length
       ? list.map((skin) =>
           h("div", { key: skin.folder, className: sectionClasses.PanelSectionRow },
-            h(Toggle, { label: skin.name, checked: skin.enabled, onChange: (on) => switchSkin(skin.folder, on) })))
+            h(Toggle, { label: skin.name, checked: skin.enabled, bottomSeparator: "none", onChange: (on) => switchSkin(skin.folder, on) })))
       : h("div", { className: sectionClasses.PanelSectionRow }, "No skins installed");
     return h("div", { className: sectionClasses.PanelSection }, rows);
   };
   const icon = () =>
     h("svg", { viewBox: "0 0 24 24", width: "1em", height: "1em", fill: "currentColor" },
-      h("path", { d: "M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.3-1.7-.3-.8.2-1.8 1.2-1.8H17a4 4 0 0 0 4-4c0-5-4-10.5-9-10.5Zm-5 10a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z" }));
+      h("path", { fillRule: "evenodd", d: "M9.73 2.88C10.89 2.59 11.71 3.41 12.93 3.32C14.53 3.12 15.16 1.52 17.25 1.62C18.36 2.79 17.68 4.19 18.21 5.50C18.84 7.20 20.39 8.46 20.73 9.82C21.07 11.18 20.29 13.02 20.54 14.82C20.68 16.23 21.94 17.15 21.50 18.70C19.71 19.77 18.40 18.65 16.89 19.23C15.78 19.72 15.44 20.83 14.27 21.12C13.11 21.41 12.29 20.59 11.07 20.68C9.47 20.88 8.84 22.48 6.75 22.38C5.64 21.21 6.32 19.81 5.79 18.50C5.16 16.80 3.61 15.54 3.27 14.18C2.93 12.82 3.71 10.98 3.46 9.18C3.32 7.77 2.06 6.85 2.50 5.30C4.29 4.23 5.60 5.35 7.11 4.77C8.22 4.28 8.56 3.17 9.73 2.88ZM9.00 7.39L12.49 6.52L12.78 7.68L9.29 8.55ZM9.72 10.30L13.21 9.43L13.50 10.59L10.01 11.47ZM10.45 13.21L13.94 12.34L14.23 13.51L10.74 14.38ZM11.17 16.12L14.67 15.25L14.96 16.42L11.46 17.29Z" }));
   const tab = missing ? null : {
     key: TAB_KEY,
     tab: icon(),
