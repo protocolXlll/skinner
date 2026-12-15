@@ -47,7 +47,7 @@ pub fn prepare(skins: &[Skin], classes: &ClassMap) -> Result<Vec<PreparedPart>> 
                 PartKind::Style => {
                     resolve_urls(&classes.translate(&source), &skin.folder()).into_owned()
                 }
-                PartKind::Script => source,
+                PartKind::Script => classes.translate_script(&source),
             };
             Ok(PreparedPart {
                 window,
@@ -114,7 +114,7 @@ mod tests {
     fn halo_like(dir: &std::path::Path) -> Skin {
         fs::write(dir.join("shared.css"), ".Tab { color: red }").unwrap();
         fs::write(dir.join("qam.css"), ".qam {}").unwrap();
-        fs::write(dir.join("focus.js"), "x.Tab = 1;").unwrap();
+        fs::write(dir.join("focus.js"), r#"x.Tab = steamClass("Tab");"#).unwrap();
         let files = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
         Skin {
             name: "Halo".into(),
@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(ids, ["Halo/shared.css", "Halo/qam.css", "Halo/focus.js"]);
         assert_eq!(parts[0].code, "._T { color: red }");
         assert_eq!(parts[2].kind, PartKind::Script);
-        assert_eq!(parts[2].code, "x.Tab = 1;");
+        assert_eq!(parts[2].code, r#"x.Tab = "_T";"#);
         assert!(parts_for(&prepared, &window("notificationtoasts_uid2")).is_empty());
     }
 

@@ -9,6 +9,8 @@ static CLASS_SELECTOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\.([_a-zA-Z]+[_a-zA-Z0-9-]*)").unwrap());
 static CLASS_ATTRIBUTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\[class([*^|~])="([_a-zA-Z0-9-]*)"\]"#).unwrap());
+static SCRIPT_CLASS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\bsteamClass\(\s*["']([_a-zA-Z0-9-]+)["']\s*\)"#).unwrap());
 
 #[derive(Debug, Default)]
 pub struct ClassMap {
@@ -44,6 +46,17 @@ impl ClassMap {
             .replace_all(&selectors, |c: &Captures| match self.current.get(&c[2]) {
                 Some(newest) => format!(r#"[class{}="{newest}"]"#, &c[1]),
                 None => c[0].to_string(),
+            })
+            .into_owned()
+    }
+
+    pub fn translate_script(&self, js: &str) -> String {
+        SCRIPT_CLASS
+            .replace_all(js, |c: &Captures| {
+                format!(
+                    "{:?}",
+                    self.current.get(&c[1]).map_or(&c[1], String::as_str)
+                )
             })
             .into_owned()
     }
@@ -93,6 +106,16 @@ mod tests {
         let table = r#"{"a": ["Shared", "_A"], "b": ["Shared", "_B"]}"#;
         let map = ClassMap::from_json(table).unwrap();
         assert_eq!(map.translate(".Shared"), "._B");
+    }
+
+    #[test]
+    fn scripts_translate_only_steam_class_calls() {
+        let js =
+            r#"x.Tab; q(steamClass("Tab"), steamClass('quickaccessmenu_Tab'), steamClass("Mine"))"#;
+        assert_eq!(
+            map().translate_script(js),
+            r#"x.Tab; q("_NEW2", "_NEW1", "Mine")"#
+        );
     }
 
     #[test]
