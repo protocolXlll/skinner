@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use indexmap::IndexMap;
+use log::warn;
 use serde::Deserialize;
 
 use crate::windows::WindowKind;
@@ -20,6 +21,35 @@ pub struct Skin {
 struct SkinFile {
     name: String,
     windows: IndexMap<WindowKind, Vec<String>>,
+}
+
+impl Skin {
+    pub fn folder(&self) -> String {
+        self.dir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+pub fn load_all(dir: &Path) -> Vec<Skin> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        warn!("no skins folder at {}", dir.display());
+        return Vec::new();
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.join(SKIN_FILE).is_file())
+        .collect();
+    dirs.sort();
+    dirs.iter()
+        .filter_map(|dir| {
+            load_skin(dir)
+                .inspect_err(|error| warn!("skin {} skipped: {error:#}", dir.display()))
+                .ok()
+        })
+        .collect()
 }
 
 pub fn load_skin(dir: &Path) -> Result<Skin> {

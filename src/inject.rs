@@ -4,6 +4,7 @@ use std::hash::{Hash, Hasher};
 use anyhow::{Context, Result};
 use serde::Serialize;
 
+use crate::assets::resolve_urls;
 use crate::skin::Skin;
 use crate::translate::ClassMap;
 use crate::windows::{Window, WindowKind};
@@ -36,7 +37,7 @@ pub fn prepare(skins: &[Skin], classes: &ClassMap) -> Result<Vec<PreparedStyle>>
                 window,
                 style: Style {
                     id: format!("{}/{file}", skin.name),
-                    css: classes.translate(&css),
+                    css: resolve_urls(&classes.translate(&css), &skin.folder()).into_owned(),
                 },
             })
         })
