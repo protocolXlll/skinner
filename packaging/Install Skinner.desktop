@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install Skinner
+Comment=Install Skinner, skins for the Steam Deck interface
+Exec=bash -c 'curl -fsSL https://github.com/protocolXlll/skinner/releases/latest/download/install.sh | bash; echo; read -n 1 -s -r -p "Press any key to close"'
+Icon=preferences-desktop-theme
+Terminal=true

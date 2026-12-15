@@ -3,7 +3,7 @@ Description=Skinner: Steam UI skins
 
 [Service]
 ExecStart=%h/.local/share/skinner/bin/skinner
-Restart=on-failure
+Restart=always
 RestartSec=5
 
 [Install]

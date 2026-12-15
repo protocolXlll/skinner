@@ -4,10 +4,12 @@ mod changes;
 mod class_table;
 mod inject;
 mod qam;
+mod release;
 mod service;
 mod settings;
 mod skin;
 mod translate;
+mod updates;
 mod windows;
 
 use std::path::PathBuf;
@@ -23,6 +25,8 @@ async fn main() -> Result<()> {
     let home = std::env::var_os("SKINNER_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| user_home.join(".local/share/skinner"));
+    let binary = std::env::current_exe().context("cannot find the Skinner program")?;
+    tokio::spawn(updates::run(home.join("skins"), binary));
     let service = Service {
         classes: class_table::load(&home.join("css_translations.json")).await?,
         skins_dir: home.join("skins"),

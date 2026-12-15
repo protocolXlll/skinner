@@ -1,0 +1,27 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check the tag matches the version
+        run: test "${GITHUB_REF_NAME#v}" = "$(cargo pkgid | sed 's/.*[#@]//')"
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: cp target/release/skinner skinner-x86_64-linux
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --title "Skinner $GITHUB_REF_NAME" --generate-notes
+          skinner-x86_64-linux packaging/install.sh packaging/uninstall.sh
+          packaging/skinner.service "packaging/Install Skinner.desktop"
