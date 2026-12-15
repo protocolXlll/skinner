@@ -1,5 +1,6 @@
 if (window.skinnerUi?.version !== window.skinnerTabVersion) window.skinnerUi = (() => {
   const TAB_KEY = 9000;
+  const DECKY_TAB_KEY = 999;
   const MENU_MARK = '"quick-access-menu"';
   const steam = window.skinnerSteam;
   const React = steam.findModule((m) => m.createElement && m.useReducer && m.useEffect);
@@ -64,6 +65,12 @@ if (window.skinnerUi?.version !== window.skinnerTabVersion) window.skinnerUi = (
     if (Array.isArray(node.props?.tabs)) return node.props.tabs;
     return tabsIn(node.props?.children, depth + 1);
   };
+  const placeTab = (tabs) => {
+    const at = tabs.findIndex((t) => t.key === TAB_KEY);
+    if (at >= 0) tabs.splice(at, 1);
+    const decky = tabs.findIndex((t) => t.key === DECKY_TAB_KEY);
+    tabs.splice(decky < 0 ? tabs.length : decky, 0, tab);
+  };
   const findMenu = () => {
     const doc = g_PopupManager.GetExistingPopup("SP BPM_uid0")?.m_popup?.document;
     const host = doc && [...doc.querySelectorAll("div")].find((el) => Object.keys(el).some((k) => k.startsWith("__reactFiber")));
@@ -91,9 +98,7 @@ if (window.skinnerUi?.version !== window.skinnerTabVersion) window.skinnerUi = (
       const out = original(props);
       const tabs = tabsIn(out);
       // Into Steam's own array, not a copy: the menu picks the open tab from it on the next render.
-      const at = tabs ? tabs.findIndex((t) => t.key === TAB_KEY) : -1;
-      if (tabs && at < 0) tabs.push(tab);
-      else if (tabs && tabs[at] !== tab) tabs[at] = tab;
+      if (tabs) placeTab(tabs);
       return out;
     };
     renderMenu.skinnerOriginal = original;
