@@ -1,7 +1,8 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::assets::resolve_urls;
@@ -9,19 +10,27 @@ use crate::skin::Skin;
 use crate::translate::ClassMap;
 use crate::windows::{Window, WindowKind};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PartKind {
+    Style,
+    Script,
+}
+
 #[derive(Debug, Serialize, Hash)]
-pub struct Style {
+pub struct Part {
     pub id: String,
-    pub css: String,
+    pub kind: PartKind,
+    pub code: String,
 }
 
 #[derive(Debug)]
-pub struct PreparedStyle {
+pub struct PreparedPart {
     window: WindowKind,
-    style: Style,
+    part: Part,
 }
 
-pub fn prepare(skins: &[Skin], classes: &ClassMap) -> Result<Vec<PreparedStyle>> {
+pub fn prepare(skins: &[Skin], classes: &ClassMap) -> Result<Vec<PreparedPart>> {
     skins
         .iter()
         .flat_map(|skin| {
@@ -31,42 +40,69 @@ pub fn prepare(skins: &[Skin], classes: &ClassMap) -> Result<Vec<PreparedStyle>>
         })
         .map(|(skin, window, file)| {
             let path = skin.dir.join(file);
-            let css = std::fs::read_to_string(&path)
+            let kind = kind_of(&path)?;
+            let source = std::fs::read_to_string(&path)
                 .with_context(|| format!("cannot read {}", path.display()))?;
-            Ok(PreparedStyle {
+            let code = match kind {
+                PartKind::Style => {
+                    resolve_urls(&classes.translate(&source), &skin.folder()).into_owned()
+                }
+                PartKind::Script => source,
+            };
+            Ok(PreparedPart {
                 window,
-                style: Style {
+                part: Part {
                     id: format!("{}/{file}", skin.name),
-                    css: resolve_urls(&classes.translate(&css), &skin.folder()).into_owned(),
+                    kind,
+                    code,
                 },
             })
         })
         .collect()
 }
 
-pub fn styles_for<'a>(prepared: &'a [PreparedStyle], window: &Window) -> Vec<&'a Style> {
+fn kind_of(path: &Path) -> Result<PartKind> {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("css") => Ok(PartKind::Style),
+        Some("js") => Ok(PartKind::Script),
+        _ => bail!("{}: only .css and .js files can be listed", path.display()),
+    }
+}
+
+pub fn parts_for<'a>(prepared: &'a [PreparedPart], window: &Window) -> Vec<&'a Part> {
     prepared
         .iter()
         .filter(|p| p.window.matches(window))
-        .map(|p| &p.style)
+        .map(|p| &p.part)
         .collect()
 }
 
-pub fn version_of(styles: &[&Style]) -> String {
+pub fn version_of(parts: &[&Part]) -> String {
+    if parts.is_empty() {
+        return String::new();
+    }
     let mut hasher = DefaultHasher::new();
-    styles.hash(&mut hasher);
+    parts.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
 }
 
 pub const VERSION_PROBE: &str = "document.documentElement.dataset.skinner ?? ''";
 
-pub fn apply_script(styles: &[&Style], version: &str) -> Result<String> {
+pub fn reset_script(parts: &[&Part], version: &str) -> Result<String> {
+    let styles: Vec<&&Part> = parts.iter().filter(|p| p.kind == PartKind::Style).collect();
     Ok(format!(
         "({})({}, {})",
-        include_str!("apply_styles.js").trim(),
-        serde_json::to_string(styles)?,
+        include_str!("reset.js").trim(),
+        serde_json::to_string(&styles)?,
         serde_json::to_string(version)?
     ))
+}
+
+pub fn run_script(part: &Part) -> String {
+    format!(
+        "(() => {{\n  const cleanup = (() => {{\n{}\n  }})();\n  if (typeof cleanup === \"function\") (window.skinnerCleanups ??= []).push(cleanup);\n}})()",
+        part.code
+    )
 }
 
 #[cfg(test)]
@@ -78,13 +114,17 @@ mod tests {
     fn halo_like(dir: &std::path::Path) -> Skin {
         fs::write(dir.join("shared.css"), ".Tab { color: red }").unwrap();
         fs::write(dir.join("qam.css"), ".qam {}").unwrap();
+        fs::write(dir.join("focus.js"), "x.Tab = 1;").unwrap();
         let files = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
         Skin {
             name: "Halo".into(),
             dir: dir.to_path_buf(),
             windows: IndexMap::from([
                 (WindowKind::Main, files(&["shared.css"])),
-                (WindowKind::QuickAccess, files(&["shared.css", "qam.css"])),
+                (
+                    WindowKind::QuickAccess,
+                    files(&["shared.css", "qam.css", "focus.js"]),
+                ),
             ]),
         }
     }
@@ -96,52 +136,64 @@ mod tests {
         }
     }
 
+    fn part(kind: PartKind, code: &str) -> Part {
+        Part {
+            id: "Halo/x".into(),
+            kind,
+            code: code.into(),
+        }
+    }
+
     #[test]
-    fn window_gets_its_translated_styles_in_order() {
+    fn window_gets_its_parts_in_order_and_only_css_is_translated() {
         let dir = tempfile::tempdir().unwrap();
         let classes = ClassMap::from_json(r#"{"u": ["Tab", "_T"]}"#).unwrap();
         let prepared = prepare(&[halo_like(dir.path())], &classes).unwrap();
 
-        let styles = styles_for(&prepared, &window("QuickAccess_uid2"));
-        let ids: Vec<&str> = styles.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["Halo/shared.css", "Halo/qam.css"]);
-        assert_eq!(styles[0].css, "._T { color: red }");
-        assert!(styles_for(&prepared, &window("notificationtoasts_uid2")).is_empty());
+        let parts = parts_for(&prepared, &window("QuickAccess_uid2"));
+        let ids: Vec<&str> = parts.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["Halo/shared.css", "Halo/qam.css", "Halo/focus.js"]);
+        assert_eq!(parts[0].code, "._T { color: red }");
+        assert_eq!(parts[2].kind, PartKind::Script);
+        assert_eq!(parts[2].code, "x.Tab = 1;");
+        assert!(parts_for(&prepared, &window("notificationtoasts_uid2")).is_empty());
     }
 
     #[test]
-    fn version_changes_only_when_styles_change() {
-        let a = Style {
-            id: "a".into(),
-            css: "x".into(),
-        };
-        let b = Style {
-            id: "a".into(),
-            css: "y".into(),
-        };
-        assert_eq!(version_of(&[&a]), version_of(&[&a]));
-        assert_ne!(version_of(&[&a]), version_of(&[&b]));
-    }
-
-    #[test]
-    fn missing_file_is_an_error() {
+    fn unknown_file_types_and_missing_files_are_errors() {
         let dir = tempfile::tempdir().unwrap();
+        let mut skin = halo_like(dir.path());
+        skin.windows[0].push("notes.txt".into());
+        assert!(prepare(&[skin], &ClassMap::default()).is_err());
+
         let skin = halo_like(dir.path());
         fs::remove_file(dir.path().join("qam.css")).unwrap();
         assert!(prepare(&[skin], &ClassMap::default()).is_err());
     }
 
     #[test]
-    fn apply_script_embeds_styles_as_json() {
-        let style = Style {
-            id: "Halo/a.css".into(),
-            css: "a::after { content: \"`\\\\\" }".into(),
-        };
-        let script = apply_script(&[&style], "v1").unwrap();
-        assert!(
-            script.ends_with(
-                r#"([{"id":"Halo/a.css","css":"a::after { content: \"`\\\\\" }"}], "v1")"#
-            )
-        );
+    fn version_changes_with_content_and_is_empty_for_nothing() {
+        let a = part(PartKind::Style, "x");
+        let b = part(PartKind::Style, "y");
+        assert_eq!(version_of(&[&a]), version_of(&[&a]));
+        assert_ne!(version_of(&[&a]), version_of(&[&b]));
+        assert_eq!(version_of(&[]), "");
+    }
+
+    #[test]
+    fn reset_script_carries_only_styles() {
+        let style = part(PartKind::Style, "a::after { content: \"`\" }");
+        let script = part(PartKind::Script, "secret()");
+        let reset = reset_script(&[&style, &script], "v1").unwrap();
+        assert!(reset.contains(r#""code":"a::after { content: \"`\" }""#));
+        assert!(!reset.contains("secret()"));
+        assert!(reset.ends_with(r#", "v1")"#));
+    }
+
+    #[test]
+    fn run_script_keeps_the_returned_cleanup() {
+        let script = run_script(&part(PartKind::Script, "return () => {}; // end"));
+        assert!(script.contains("return () => {}; // end\n"));
+        assert!(script.contains("window.skinnerCleanups ??= []"));
     }
 }

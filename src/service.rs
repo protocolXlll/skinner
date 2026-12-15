@@ -8,7 +8,9 @@ use log::{info, warn};
 use crate::assets::link_into_steam;
 use crate::cdp::{Browser, Page};
 use crate::changes::Snapshot;
-use crate::inject::{PreparedStyle, VERSION_PROBE, apply_script, prepare, styles_for, version_of};
+use crate::inject::{
+    PartKind, PreparedPart, VERSION_PROBE, parts_for, prepare, reset_script, run_script, version_of,
+};
 use crate::skin::load_all;
 use crate::translate::ClassMap;
 use crate::windows::Window;
@@ -28,7 +30,7 @@ pub struct Service {
 #[derive(Default)]
 struct Loaded {
     snapshot: Snapshot,
-    styles: Vec<PreparedStyle>,
+    parts: Vec<PreparedPart>,
     has_skins: bool,
 }
 
@@ -71,12 +73,12 @@ impl Service {
         }
         let skins = load_all(&self.skins_dir);
         match prepare(&skins, &self.classes) {
-            Ok(styles) => {
+            Ok(parts) => {
                 let names: Vec<&str> = skins.iter().map(|s| s.name.as_str()).collect();
                 info!("skins loaded: {names:?}");
                 Loaded {
                     snapshot,
-                    styles,
+                    parts,
                     has_skins: !skins.is_empty(),
                 }
             }
@@ -98,9 +100,10 @@ async fn style_page(
         title: page.title.clone(),
         url: page.url.clone(),
     };
-    let styles = styles_for(&loaded.styles, &window);
+    let parts = parts_for(&loaded.parts, &window);
     let needs_nav_patch = loaded.has_skins && page.title == SHARED_CONTEXT;
-    if styles.is_empty() && !needs_nav_patch {
+    let touched_before = sessions.contains_key(&page.target_id);
+    if parts.is_empty() && !needs_nav_patch && !touched_before {
         return Ok(());
     }
     let session = match sessions.get(&page.target_id) {
@@ -117,16 +120,33 @@ async fn style_page(
             info!("navigation patch: {result}");
         }
     }
-    if styles.is_empty() {
-        return Ok(());
-    }
-    let version = version_of(&styles);
+    let version = version_of(&parts);
     if browser.evaluate(&session, VERSION_PROBE).await? == version.as_str() {
         return Ok(());
     }
-    browser
-        .evaluate(&session, &apply_script(&styles, &version)?)
+    let failed_cleanups = browser
+        .evaluate(&session, &reset_script(&parts, &version)?)
         .await?;
-    info!("styled {:?}: {} styles", page.title, styles.len());
+    for failure in failed_cleanups.as_array().into_iter().flatten() {
+        warn!(
+            "window {:?}: a skin script failed to undo itself: {failure}",
+            page.title
+        );
+    }
+    let scripts: Vec<_> = parts
+        .iter()
+        .filter(|p| p.kind == PartKind::Script)
+        .collect();
+    for script in &scripts {
+        if let Err(error) = browser.evaluate(&session, &run_script(script)).await {
+            warn!("script {}: {error:#}", script.id);
+        }
+    }
+    info!(
+        "styled {:?}: {} styles, {} scripts",
+        page.title,
+        parts.len() - scripts.len(),
+        scripts.len()
+    );
     Ok(())
 }
