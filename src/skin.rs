@@ -9,7 +9,7 @@ use crate::windows::WindowKind;
 
 pub const SKIN_FILE: &str = "skin.json";
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Skin {
     pub name: String,
     pub dir: PathBuf,

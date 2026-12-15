@@ -3,7 +3,9 @@ mod cdp;
 mod changes;
 mod class_table;
 mod inject;
+mod qam;
 mod service;
+mod settings;
 mod skin;
 mod translate;
 mod windows;
@@ -24,6 +26,7 @@ async fn main() -> Result<()> {
     let service = Service {
         classes: class_table::load(&home.join("css_translations.json")).await?,
         skins_dir: home.join("skins"),
+        settings_path: home.join("settings.json"),
         steam_ui: user_home.join(".steam/steam/steamui"),
     };
     service.run().await

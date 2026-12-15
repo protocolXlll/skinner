@@ -1,23 +1,8 @@
 (() => {
   if (window.skinnerNavPatched) return "already";
-  let require;
-  window.webpackChunksteamui.push([[Symbol("skinner")], {}, (r) => { require = r; }]);
-  const exportsOf = (id) => {
-    try {
-      const module = require(id);
-      return module && typeof module === "object" ? Object.values(module) : [];
-    } catch {
-      return [];
-    }
-  };
-  const isNavNode = (value) => {
-    try {
-      return typeof value?.prototype?.FindFocusableNode === "function";
-    } catch {
-      return false;
-    }
-  };
-  const NavNode = Object.keys(require.m).flatMap(exportsOf).find(isNavNode);
+  const NavNode = window.skinnerSteam.findExport(
+    (value) => typeof value.prototype.FindFocusableNode === "function",
+  );
   if (!NavNode) return "not found";
 
   const isHidden = (element) =>

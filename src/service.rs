@@ -11,7 +11,9 @@ use crate::changes::Snapshot;
 use crate::inject::{
     PartKind, PreparedPart, VERSION_PROBE, parts_for, prepare, reset_script, run_script, version_of,
 };
-use crate::skin::load_all;
+use crate::qam::{SkinEntry, exchange_script, read_reply};
+use crate::settings::Settings;
+use crate::skin::{Skin, load_all};
 use crate::translate::ClassMap;
 use crate::windows::Window;
 
@@ -19,10 +21,14 @@ const DEBUGGER: &str = "http://127.0.0.1:8080";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const RECONNECT_DELAY: Duration = Duration::from_secs(3);
 const SHARED_CONTEXT: &str = "SharedJSContext";
-const NAV_PATCH: &str = include_str!("nav_patch.js");
+const NAV_PATCH: &str = concat!(
+    include_str!("steam_modules.js"),
+    include_str!("nav_patch.js")
+);
 
 pub struct Service {
     pub skins_dir: PathBuf,
+    pub settings_path: PathBuf,
     pub steam_ui: PathBuf,
     pub classes: ClassMap,
 }
@@ -30,8 +36,11 @@ pub struct Service {
 #[derive(Default)]
 struct Loaded {
     snapshot: Snapshot,
+    settings: Settings,
+    entries: Vec<SkinEntry>,
     parts: Vec<PreparedPart>,
     has_skins: bool,
+    tab_state: String,
 }
 
 impl Service {
@@ -62,32 +71,107 @@ impl Service {
                     sessions.remove(&page.target_id);
                 }
             }
+            if let Some(shared) = pages.iter().find(|p| p.title == SHARED_CONTEXT)
+                && let Err(error) = self
+                    .sync_tab(loaded, &mut browser, &mut sessions, shared)
+                    .await
+            {
+                warn!("Skinner tab: {error:#}");
+                sessions.remove(&shared.target_id);
+            }
             tokio::time::sleep(POLL_INTERVAL).await;
         }
     }
 
     fn reload_if_changed(&self, loaded: Loaded) -> Loaded {
         let snapshot = Snapshot::of(&self.skins_dir);
-        if snapshot == loaded.snapshot {
+        let settings = Settings::load(&self.settings_path);
+        if snapshot == loaded.snapshot && settings == loaded.settings {
             return loaded;
         }
         let skins = load_all(&self.skins_dir);
-        match prepare(&skins, &self.classes) {
+        let enabled: Vec<Skin> = skins
+            .iter()
+            .filter(|s| settings.is_enabled(&s.folder()))
+            .map(Skin::clone)
+            .collect();
+        let entries = skins
+            .iter()
+            .map(|s| SkinEntry {
+                folder: s.folder(),
+                name: s.name.clone(),
+                enabled: settings.is_enabled(&s.folder()),
+            })
+            .collect();
+        match prepare(&enabled, &self.classes) {
             Ok(parts) => {
-                let names: Vec<&str> = skins.iter().map(|s| s.name.as_str()).collect();
-                info!("skins loaded: {names:?}");
+                let names: Vec<&str> = enabled.iter().map(|s| s.name.as_str()).collect();
+                info!("skins on: {names:?}");
                 Loaded {
                     snapshot,
+                    settings,
+                    entries,
                     parts,
-                    has_skins: !skins.is_empty(),
+                    has_skins: !enabled.is_empty(),
+                    tab_state: loaded.tab_state,
                 }
             }
             Err(error) => {
                 warn!("skins not reloaded, keeping the previous ones: {error:#}");
-                Loaded { snapshot, ..loaded }
+                Loaded {
+                    snapshot,
+                    settings,
+                    ..loaded
+                }
             }
         }
     }
+
+    async fn sync_tab(
+        &self,
+        loaded: &mut Loaded,
+        browser: &mut Browser,
+        sessions: &mut HashMap<String, String>,
+        shared: &Page,
+    ) -> Result<()> {
+        let session = session_for(browser, sessions, shared).await?;
+        let raw = browser
+            .evaluate(&session, &exchange_script(&loaded.entries)?)
+            .await?;
+        let reply = read_reply(&raw, &loaded.entries);
+        if reply.tab != loaded.tab_state {
+            info!("Skinner tab in the quick access menu: {}", reply.tab);
+            loaded.tab_state = reply.tab;
+        }
+        if reply.toggles.is_empty() {
+            return Ok(());
+        }
+        let settings = reply
+            .toggles
+            .iter()
+            .fold(loaded.settings.clone(), |settings, toggle| {
+                info!(
+                    "skin {} turned {}",
+                    toggle.folder,
+                    if toggle.enabled { "on" } else { "off" }
+                );
+                settings.with_enabled(&toggle.folder, toggle.enabled)
+            });
+        settings.save(&self.settings_path)
+    }
+}
+
+async fn session_for(
+    browser: &mut Browser,
+    sessions: &mut HashMap<String, String>,
+    page: &Page,
+) -> Result<String> {
+    if let Some(session) = sessions.get(&page.target_id) {
+        return Ok(session.clone());
+    }
+    let session = browser.attach(&page.target_id).await?;
+    sessions.insert(page.target_id.clone(), session.clone());
+    Ok(session)
 }
 
 async fn style_page(
@@ -106,14 +190,7 @@ async fn style_page(
     if parts.is_empty() && !needs_nav_patch && !touched_before {
         return Ok(());
     }
-    let session = match sessions.get(&page.target_id) {
-        Some(session) => session.clone(),
-        None => {
-            let session = browser.attach(&page.target_id).await?;
-            sessions.insert(page.target_id.clone(), session.clone());
-            session
-        }
-    };
+    let session = session_for(browser, sessions, page).await?;
     if needs_nav_patch {
         let result = browser.evaluate(&session, NAV_PATCH).await?;
         if result != "already" {
