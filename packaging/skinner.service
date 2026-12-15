@@ -1,0 +1,10 @@
+[Unit]
+Description=Skinner: Steam UI skins
+
+[Service]
+ExecStart=%h/.local/share/skinner/bin/skinner
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
