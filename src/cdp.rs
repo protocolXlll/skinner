@@ -69,6 +69,23 @@ impl Browser {
         Ok(result["result"]["value"].clone())
     }
 
+    pub async fn send(&mut self, session: &str, method: &str, params: Value) -> Result<Value> {
+        self.call(method, params, Some(session)).await
+    }
+
+    pub async fn next_event(&mut self) -> Result<Value> {
+        while let Some(message) = self.socket.next().await {
+            let Message::Text(text) = message? else {
+                continue;
+            };
+            let event: Value = serde_json::from_str(&text)?;
+            if event.get("method").is_some() {
+                return Ok(event);
+            }
+        }
+        bail!("Steam closed the debugger socket")
+    }
+
     async fn call(&mut self, method: &str, params: Value, session: Option<&str>) -> Result<Value> {
         self.next_id += 1;
         let id = self.next_id;

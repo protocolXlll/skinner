@@ -14,13 +14,16 @@ pub struct Skin {
     pub name: String,
     pub dir: PathBuf,
     pub windows: IndexMap<WindowKind, Vec<String>>,
+    pub gamescope_blur: bool,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct SkinFile {
     name: String,
     windows: IndexMap<WindowKind, Vec<String>>,
+    #[serde(default)]
+    gamescope_blur: bool,
 }
 
 impl Skin {
@@ -62,6 +65,7 @@ pub fn load_skin(dir: &Path) -> Result<Skin> {
         name: file.name,
         dir: dir.to_path_buf(),
         windows: file.windows,
+        gamescope_blur: file.gamescope_blur,
     })
 }
 
@@ -95,6 +99,13 @@ mod tests {
             ["shared.css", "toasts.css"]
         );
         assert!(!skin.windows.contains_key(&WindowKind::MainMenu));
+        assert!(!skin.gamescope_blur);
+    }
+
+    #[test]
+    fn a_skin_can_ask_for_the_gamescope_blur() {
+        let dir = skin_dir(r#"{"name": "X", "windows": {}, "gamescope-blur": true}"#);
+        assert!(load_skin(dir.path()).unwrap().gamescope_blur);
     }
 
     #[test]

@@ -126,6 +126,7 @@ mod tests {
                     files(&["shared.css", "qam.css", "focus.js"]),
                 ),
             ]),
+            gamescope_blur: false,
         }
     }
 

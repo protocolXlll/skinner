@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use log::{info, warn};
+use tokio::sync::watch;
 
 use crate::assets::link_into_steam;
 use crate::cdp::{Browser, Page};
@@ -17,7 +18,7 @@ use crate::skin::{Skin, load_all};
 use crate::translate::ClassMap;
 use crate::windows::Window;
 
-const DEBUGGER: &str = "http://127.0.0.1:8080";
+pub const DEBUGGER: &str = "http://127.0.0.1:8080";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const RECONNECT_DELAY: Duration = Duration::from_secs(3);
 const SHARED_CONTEXT: &str = "SharedJSContext";
@@ -31,6 +32,7 @@ pub struct Service {
     pub settings_path: PathBuf,
     pub steam_ui: PathBuf,
     pub classes: ClassMap,
+    pub menu_blur: watch::Sender<bool>,
 }
 
 #[derive(Default)]
@@ -107,6 +109,8 @@ impl Service {
             Ok(parts) => {
                 let names: Vec<&str> = enabled.iter().map(|s| s.name.as_str()).collect();
                 info!("skins on: {names:?}");
+                self.menu_blur
+                    .send_replace(enabled.iter().any(|s| s.gamescope_blur));
                 Loaded {
                     snapshot,
                     settings,
