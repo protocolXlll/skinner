@@ -16,6 +16,13 @@ quick access menu, on the Skinner tab.
 Once an hour Skinner checks for new versions of itself and of the skins and
 installs them.
 
+## Steam class names
+
+Steam's UI names its classes with hashes. Skins write readable names
+(`quickaccessmenu_Tab`), and Skinner swaps in Steam's hashes from
+`classes.json`, which it downloads from this repository once an hour.
+`tools/build_class_table.py` rebuilds that table when Steam reworks its UI.
+
 ## Uninstall
 
 In Desktop Mode, open Konsole and run:

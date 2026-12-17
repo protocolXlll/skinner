@@ -6,7 +6,7 @@ use log::{info, warn};
 
 use crate::translate::ClassMap;
 
-const SOURCE: &str = "https://api.deckthemes.com/stable.json";
+const SOURCE: &str = "https://raw.githubusercontent.com/protocolXlll/skinner/master/classes.json";
 const MAX_AGE: Duration = Duration::from_secs(60 * 60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 

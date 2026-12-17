@@ -1,13 +1,16 @@
-if (window.skinnerUi?.version !== window.skinnerTabVersion) window.skinnerUi = (() => {
+if (window.skinnerSteam.ready && window.skinnerUi?.version !== window.skinnerTabVersion) window.skinnerUi = (() => {
   const TAB_KEY = 9000;
   const DECKY_TAB_KEY = 999;
-  const MENU_MARK = '"quick-access-menu"';
+  const MENU_MARK = /["'`]quick-access-menu["'`]/;
   const steam = window.skinnerSteam;
   const React = steam.findModule((m) => m.createElement && m.useReducer && m.useEffect);
   const Toggle = steam.findExport((v) => typeof v.prototype.OnToggleChange === "function");
-  const menuClasses = steam.findModule((m) => typeof m.Title === "string" && typeof m.TabPanelHidden === "string");
-  const sectionClasses = steam.findModule((m) => typeof m.PanelSection === "string" && typeof m.PanelSectionRow === "string");
-  const missing = !React ? "no React" : !Toggle ? "no toggle" : !menuClasses || !sectionClasses ? "no classes" : null;
+  const menuClasses = { Title: steamClass("quickaccessmenu_Title") };
+  const sectionClasses = {
+    PanelSection: steamClass("quickaccesscontrols_PanelSection"),
+    PanelSectionRow: steamClass("quickaccesscontrols_PanelSectionRow"),
+  };
+  const missing = !React ? "no React" : !Toggle ? "no toggle" : null;
 
   const listeners = new Set();
   let skins = [];
@@ -81,7 +84,7 @@ if (window.skinnerUi?.version !== window.skinnerTabVersion) window.skinnerUi = (
     while (stack.length) {
       const fiber = stack.pop();
       const type = fiber.type?.skinnerOriginal ?? fiber.type;
-      if (typeof type === "function" && fiber.memoizedProps?.onFocusNavDeactivated !== undefined && type.toString().includes(MENU_MARK)) return fiber;
+      if (typeof type === "function" && fiber.memoizedProps?.onFocusNavDeactivated !== undefined && MENU_MARK.test(type.toString())) return fiber;
       if (fiber.sibling) stack.push(fiber.sibling);
       if (fiber.child) stack.push(fiber.child);
     }

@@ -22,10 +22,7 @@ pub const DEBUGGER: &str = "http://127.0.0.1:8080";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const RECONNECT_DELAY: Duration = Duration::from_secs(3);
 const SHARED_CONTEXT: &str = "SharedJSContext";
-const NAV_PATCH: &str = concat!(
-    include_str!("steam_modules.js"),
-    include_str!("nav_patch.js")
-);
+const NAV_PATCH: &str = include_str!("nav_patch.js");
 
 pub struct Service {
     pub skins_dir: PathBuf,
@@ -140,7 +137,7 @@ impl Service {
     ) -> Result<()> {
         let session = session_for(browser, sessions, shared).await?;
         let raw = browser
-            .evaluate(&session, &exchange_script(&loaded.entries)?)
+            .evaluate(&session, &exchange_script(&loaded.entries, &self.classes)?)
             .await?;
         let reply = read_reply(&raw, &loaded.entries);
         if reply.tab != loaded.tab_state {

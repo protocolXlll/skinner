@@ -4,6 +4,8 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::translate::ClassMap;
+
 const TAB_SCRIPT: &str = concat!(include_str!("steam_modules.js"), include_str!("qam_tab.js"));
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -25,17 +27,20 @@ pub struct Reply {
     pub toggles: Vec<Toggle>,
 }
 
-fn tab_version() -> String {
+fn version_of(script: &str) -> String {
     let mut hasher = DefaultHasher::new();
-    TAB_SCRIPT.hash(&mut hasher);
+    script.hash(&mut hasher);
     format!("{:x}", hasher.finish())
 }
 
-pub fn exchange_script(entries: &[SkinEntry]) -> Result<String> {
+pub fn exchange_script(entries: &[SkinEntry], classes: &ClassMap) -> Result<String> {
     let skins = serde_json::to_string(entries)?;
-    let version = tab_version();
+    let script = classes.translate_script(TAB_SCRIPT);
+    let version = version_of(&script);
     Ok(format!(
-        "window.skinnerTabVersion = \"{version}\";\n{TAB_SCRIPT}\nwindow.skinnerUi.exchange({skins})"
+        "window.skinnerTabVersion = \"{version}\";\n{script}\n\
+         window.skinnerUi?.version === \"{version}\" \
+         ? window.skinnerUi.exchange({skins}) : {{ tab: \"loading\", toggles: [] }}"
     ))
 }
 
@@ -75,20 +80,27 @@ mod tests {
 
     #[test]
     fn the_script_hands_the_skins_to_the_tab() {
-        let script = exchange_script(&[halo(false)]).unwrap();
-        assert!(script.contains("window.skinnerUi"));
-        assert!(script.ends_with(
+        let script = exchange_script(&[halo(false)], &ClassMap::default()).unwrap();
+        assert!(script.contains(
             r#"window.skinnerUi.exchange([{"folder":"Halo","name":"Halo","enabled":false}])"#
         ));
     }
 
     #[test]
     fn the_script_names_its_version_so_a_new_one_replaces_the_old() {
-        let script = exchange_script(&[]).unwrap();
-        let version = format!("window.skinnerTabVersion = \"{}\";", tab_version());
-        assert!(script.starts_with(&version));
-        assert_eq!(tab_version(), tab_version());
-        assert!(!tab_version().is_empty());
+        let script = exchange_script(&[], &ClassMap::default()).unwrap();
+        let version = version_of(&ClassMap::default().translate_script(TAB_SCRIPT));
+        assert!(script.starts_with(&format!("window.skinnerTabVersion = \"{version}\";")));
+        assert!(script.contains(&format!("window.skinnerUi?.version === \"{version}\"")));
+    }
+
+    #[test]
+    fn the_tab_gets_steam_class_names_from_the_table() {
+        let classes =
+            ClassMap::from_json(r#"{"x": ["quickaccessmenu_Title", "ldDpFgRYF7Q-"]}"#).unwrap();
+        let script = exchange_script(&[], &classes).unwrap();
+        assert!(script.contains(r#"Title: "ldDpFgRYF7Q-""#));
+        assert!(!script.contains("steamClass("));
     }
 
     #[test]

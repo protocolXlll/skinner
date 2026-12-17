@@ -32,7 +32,7 @@ async fn main() -> Result<()> {
     let (menu_blur, blur_wanted) = watch::channel(false);
     tokio::spawn(blur::run(blur_wanted));
     let service = Service {
-        classes: class_table::load(&home.join("css_translations.json")).await?,
+        classes: class_table::load(&home.join("classes.json")).await?,
         skins_dir: home.join("skins"),
         settings_path: home.join("settings.json"),
         steam_ui: user_home.join(".steam/steam/steamui"),

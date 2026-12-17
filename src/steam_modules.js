@@ -1,15 +1,17 @@
 window.skinnerSteam ??= (() => {
-  let require;
-  window.webpackChunksteamui.push([[Symbol("skinner")], {}, (r) => { require = r; }]);
-  let modules;
-  const all = () =>
-    (modules ??= Object.keys(require.m).map((id) => {
-      try {
-        return require(id);
-      } catch {
-        return null;
-      }
-    }));
+  const steam = { ready: false, modules: [], exports: [] };
+  // Steam's UI is ES modules: importing a file it has already loaded, by the exact same URL,
+  // hands back that instance without running it again.
+  const loadedFiles = () => [
+    ...new Set(
+      performance
+        .getEntriesByType("resource")
+        .map((entry) => entry.name)
+        .filter((url) => /\/chunk~[^/?]*\.js\?/.test(url)),
+    ),
+  ];
+  const isCommonJsModule = (value) =>
+    typeof value === "function" && value.length === 0 && /exports:\{\}/.test(String(value));
   const passes = (test) => (value) => {
     try {
       return !!value && test(value);
@@ -17,15 +19,22 @@ window.skinnerSteam ??= (() => {
       return false;
     }
   };
-  const exportsOf = (module) => {
-    try {
-      return module && typeof module === "object" ? Object.values(module) : [];
-    } catch {
-      return [];
+  (async () => {
+    for (const url of loadedFiles()) {
+      let namespace;
+      try {
+        namespace = await import(url);
+      } catch {
+        continue;
+      }
+      for (const value of Object.values(namespace)) {
+        steam.exports.push(value);
+        if (isCommonJsModule(value)) steam.modules.push(value());
+      }
     }
-  };
-  return {
-    findModule: (test) => all().find(passes(test)),
-    findExport: (test) => all().flatMap(exportsOf).find(passes(test)),
-  };
+    steam.ready = true;
+  })();
+  steam.findModule = (test) => steam.modules.find(passes(test));
+  steam.findExport = (test) => steam.exports.find(passes(test));
+  return steam;
 })();
