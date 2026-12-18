@@ -2,12 +2,15 @@
 //! the game; a page cannot blur it, and a page's blur cannot follow the menus' native slide.
 
 use std::collections::HashMap;
-use std::process::Command;
+use std::ffi::OsString;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use log::warn;
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdout};
 use tokio::sync::watch;
 
 use crate::cdp::Browser;
@@ -24,6 +27,7 @@ const LISTENER: &str = r#"(() => {
   }
   report();
 })()"#;
+const ATOM: &str = "GAMESCOPE_BLUR_MODE";
 const RETRY_DELAY: Duration = Duration::from_secs(3);
 // Blur only where the windows above are more than 5% opaque: under the menus, not the clear rest of Steam's window.
 const BLUR_UNDER_OVERLAYS: &str = "1";
@@ -72,6 +76,7 @@ async fn follow(wanted: &mut watch::Receiver<bool>, blur: &mut Blur) -> Result<(
     if shown.len() < MENUS.len() {
         bail!("Steam's menu windows are not open yet");
     }
+    let (_spy, mut modes) = spy()?;
     loop {
         blur.set(*wanted.borrow() && shown.values().any(|s| *s));
         tokio::select! {
@@ -88,6 +93,10 @@ async fn follow(wanted: &mut watch::Receiver<bool>, blur: &mut Blur) -> Result<(
                 }
                 Event::Detached => bail!("a menu window closed"),
                 Event::Other => {}
+            },
+            line = modes.next_line() => match line? {
+                Some(line) => blur.seen(&line),
+                None => bail!("xprop stopped following the blur mode"),
             },
             changed = wanted.changed() => changed?,
         }
@@ -112,30 +121,45 @@ fn parse(event: &Value) -> Event {
     }
 }
 
+/// Prints the blur mode now and after every change, whoever makes it.
+fn spy() -> Result<(Child, Lines<BufReader<ChildStdout>>)> {
+    let mut child = tokio::process::Command::new("xprop")
+        .env("DISPLAY", display())
+        .args(["-root", "-spy", ATOM])
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("cannot run xprop")?;
+    let stdout = child.stdout.take().context("xprop has no output")?;
+    Ok((child, BufReader::new(stdout).lines()))
+}
+
+fn display() -> OsString {
+    std::env::var_os("DISPLAY").unwrap_or_else(|| ":0".into())
+}
+
 #[derive(Default)]
 struct Blur {
     on: Option<bool>,
 }
 
 impl Blur {
+    /// Steam writes the mode too and turns the blur off under an open menu: forget it was on, so it is set again.
+    fn seen(&mut self, line: &str) {
+        if line.rsplit("= ").next() == Some(BLUR_OFF) {
+            self.on = Some(false);
+        }
+    }
+
     fn set(&mut self, on: bool) {
         if self.on == Some(on) {
             return;
         }
         self.on = Some(on);
         let mode = if on { BLUR_UNDER_OVERLAYS } else { BLUR_OFF };
-        let display = std::env::var_os("DISPLAY").unwrap_or_else(|| ":0".into());
         let result = Command::new("xprop")
-            .env("DISPLAY", display)
-            .args([
-                "-root",
-                "-f",
-                "GAMESCOPE_BLUR_MODE",
-                "32c",
-                "-set",
-                "GAMESCOPE_BLUR_MODE",
-                mode,
-            ])
+            .env("DISPLAY", display())
+            .args(["-root", "-f", ATOM, "32c", "-set", ATOM, mode])
             .status();
         match result {
             Ok(status) if status.success() => {}
@@ -169,6 +193,15 @@ mod tests {
                 shown: false
             }
         );
+    }
+
+    #[test]
+    fn a_blur_turned_off_by_steam_is_set_again() {
+        let mut blur = Blur { on: Some(true) };
+        blur.seen("GAMESCOPE_BLUR_MODE(CARDINAL) = 1");
+        assert_eq!(blur.on, Some(true));
+        blur.seen("GAMESCOPE_BLUR_MODE(CARDINAL) = 0");
+        assert_eq!(blur.on, Some(false));
     }
 
     #[test]
