@@ -17,21 +17,50 @@ use crate::cdp::Browser;
 use crate::service::DEBUGGER;
 use crate::windows::{Window, WindowKind};
 
-const MENUS: [WindowKind; 2] = [WindowKind::QuickAccess, WindowKind::MainMenu];
-const BINDING: &str = "skinnerMenuShown";
-const LISTENER: &str = r#"(() => {
-  const report = () => window.skinnerMenuShown(document.visibilityState);
-  if (!window.skinnerMenuListener) {
-    window.skinnerMenuListener = true;
-    document.addEventListener("visibilitychange", report);
+const BINDING: &str = "skinnerOverlayShown";
+const SHOWN: &str = "visible";
+// Both scripts report changes through the binding and return the state now: an event sent while the script still runs
+// comes before its answer and is lost (Browser::call).
+const MENU_LISTENER: &str = r#"(() => {
+  if (!window.skinnerOverlayListener) {
+    window.skinnerOverlayListener = true;
+    document.addEventListener("visibilitychange", () => window.skinnerOverlayShown(document.visibilityState));
   }
-  report();
+  return document.visibilityState;
 })()"#;
+// Steam's main window stays visible over a game, clear and empty, so its dialogs are watched instead: Steam adds the
+// dialog's box when it opens and takes it out when it closes.
+const DIALOG_LISTENER: &str = r#"(() => {
+  const dialogs = document.getElementsByClassName("ModalOverlayContent active");
+  const state = () => (dialogs.length > 0 ? "visible" : "hidden");
+  if (!window.skinnerOverlayListener) {
+    window.skinnerOverlayListener = true;
+    let last = state();
+    new MutationObserver(() => {
+      if (state() === last) return;
+      last = state();
+      window.skinnerOverlayShown(last);
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  }
+  return state();
+})()"#;
+/// The windows with something to show over a game, and the script that reports when they do.
+const OVERLAYS: [(WindowKind, &str); 3] = [
+    (WindowKind::QuickAccess, MENU_LISTENER),
+    (WindowKind::MainMenu, MENU_LISTENER),
+    (WindowKind::Main, DIALOG_LISTENER),
+];
 const ATOM: &str = "GAMESCOPE_BLUR_MODE";
 const RETRY_DELAY: Duration = Duration::from_secs(3);
-// Blur only where the windows above are more than 5% opaque: under the menus, not the clear rest of Steam's window.
+// Blur only where the windows above are more than 5% opaque: under the menus and dialogs, not the clear rest of Steam's
+// window.
 const BLUR_UNDER_OVERLAYS: &str = "1";
 const BLUR_OFF: &str = "0";
+
+struct Overlay {
+    listener: &'static str,
+    shown: bool,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
@@ -56,42 +85,42 @@ pub async fn run(mut wanted: watch::Receiver<bool>) {
 
 async fn follow(wanted: &mut watch::Receiver<bool>, blur: &mut Blur) -> Result<()> {
     let mut browser = Browser::connect(DEBUGGER).await?;
-    let mut shown: HashMap<String, bool> = HashMap::new();
+    let mut overlays: HashMap<String, Overlay> = HashMap::new();
     for page in browser.pages().await? {
         let window = Window {
             title: page.title,
             url: page.url,
         };
-        if !MENUS.iter().any(|kind| kind.matches(&window)) {
+        let Some((_, listener)) = OVERLAYS.iter().find(|(kind, _)| kind.matches(&window)) else {
             continue;
-        }
+        };
         let session = browser.attach(&page.target_id).await?;
         browser.send(&session, "Runtime.enable", json!({})).await?;
         browser
             .send(&session, "Runtime.addBinding", json!({ "name": BINDING }))
             .await?;
-        browser.evaluate(&session, LISTENER).await?;
-        shown.insert(session, false);
+        let shown = browser.evaluate(&session, listener).await? == SHOWN;
+        overlays.insert(session, Overlay { listener, shown });
     }
-    if shown.len() < MENUS.len() {
-        bail!("Steam's menu windows are not open yet");
+    if overlays.len() < OVERLAYS.len() {
+        bail!("Steam's windows are not open yet");
     }
     let (_spy, mut modes) = spy()?;
     loop {
-        blur.set(*wanted.borrow() && shown.values().any(|s| *s));
+        blur.set(*wanted.borrow() && overlays.values().any(|o| o.shown));
         tokio::select! {
             event = browser.next_event() => match parse(&event?) {
-                Event::Shown { session, shown: now } => {
-                    if let Some(state) = shown.get_mut(&session) {
-                        *state = now;
+                Event::Shown { session, shown } => {
+                    if let Some(overlay) = overlays.get_mut(&session) {
+                        overlay.shown = shown;
                     }
                 }
                 Event::Reloaded { session } => {
-                    if shown.contains_key(&session) {
-                        browser.evaluate(&session, LISTENER).await?;
+                    if let Some(overlay) = overlays.get_mut(&session) {
+                        overlay.shown = browser.evaluate(&session, overlay.listener).await? == SHOWN;
                     }
                 }
-                Event::Detached => bail!("a menu window closed"),
+                Event::Detached => bail!("a Steam window closed"),
                 Event::Other => {}
             },
             line = modes.next_line() => match line? {
@@ -109,7 +138,7 @@ fn parse(event: &Value) -> Event {
     match event["method"].as_str() {
         Some("Runtime.bindingCalled") if params["name"] == BINDING => Event::Shown {
             session: session(),
-            shown: params["payload"] == "visible",
+            shown: params["payload"] == SHOWN,
         },
         Some("Runtime.executionContextCreated")
             if params["context"]["auxData"]["isDefault"] == true =>
@@ -174,7 +203,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_menu_visibility_from_the_binding() {
+    fn reads_overlay_visibility_from_the_binding() {
         let event = json!({"method": "Runtime.bindingCalled", "sessionId": "S1",
             "params": {"name": BINDING, "payload": "visible"}});
         assert_eq!(
